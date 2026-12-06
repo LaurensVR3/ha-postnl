@@ -677,9 +677,10 @@ def transform_tracked_colli(
     """Map a public Track & Trace ``colli`` to the canonical parcel.
 
     The tracking hub's counterpart of the coordinator's ``transform_shipment``:
-    there is no GraphQL shipment beside it, so ``delivered`` and the delivery
-    time come from the observation codes alone (``normalize_parcel`` already
-    derives both from them). An empty ``colli`` — a code PostNL forgot, or one
+    there is no GraphQL shipment beside it, so the colli's own ``isDelivered``
+    and ``deliveryDate`` play its part (a true ``isDelivered`` wins, as the
+    GraphQL flag does), with the observation codes behind them
+    (``normalize_parcel`` derives status and delivery time from those). An empty ``colli`` — a code PostNL forgot, or one
     not scanned yet — still yields a parcel, with status ``unknown``, so the
     user keeps seeing what they asked to track.
     """
@@ -687,6 +688,7 @@ def transform_tracked_colli(
     planned_date, planned_from, planned_to, expected = _colli_window(colli)
     observations = _extract_observations(colli) if colli else []
     status_message = (colli.get("statusPhase") or {}).get("message")
+    delivered = colli.get("isDelivered") is True
     return normalize_parcel(
         {
             "key": barcode,
@@ -699,8 +701,8 @@ def transform_tracked_colli(
             ),
             "status_message": status_message or ("Unknown" if colli else None),
             "observations": observations,
-            "delivered": None,
-            "delivery_date": None,
+            "delivered": delivered or None,
+            "delivery_date": colli.get("deliveryDate") if delivered else None,
             "delivery_address_type": colli.get("deliveryAddressType"),
             "planned_date": planned_date,
             "planned_from": planned_from,

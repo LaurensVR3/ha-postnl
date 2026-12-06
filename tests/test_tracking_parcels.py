@@ -17,7 +17,7 @@ from custom_components.postnl.tracking_api import (
     shipment_key,
 )
 
-from .payloads import tracked_colli
+from .payloads import registered_colli_be, tracked_colli
 
 CODE = "3SABCD1234567"
 URL = "https://jouw.postnl.be/track-and-trace/3SABCD1234567-BE-2000"
@@ -66,6 +66,35 @@ def test_delivered_colli_takes_the_delivery_time_from_the_observations():
         ParcelStatus.OUT_FOR_DELIVERY,
         ParcelStatus.DELIVERED,
     ]
+
+
+def test_live_belgian_answer_maps_to_registered():
+    parcel = transform_tracked_colli(
+        CODE, registered_colli_be(), url=URL, include_history=False
+    )
+
+    assert parcel["status"] is ParcelStatus.REGISTERED
+    assert parcel["delivered"] is False
+    assert parcel["sender"] == "Example Shop"
+    # An empty personName falls through to companyName.
+    assert parcel["receiver"] == "Example Receiver"
+    assert parcel["planned_from"] == "2026-12-08T11:30:00+01:00"
+    assert parcel["planned_to"] == "2026-12-08T15:30:00+01:00"
+    assert parcel["pickup"] is False
+    assert parcel["weight"] is None
+
+
+def test_is_delivered_wins_and_brings_its_delivery_date():
+    colli = registered_colli_be()
+    colli["isDelivered"] = True
+    colli["deliveryDate"] = "2026-12-08T12:05:00+01:00"
+
+    parcel = transform_tracked_colli(CODE, colli, url=URL, include_history=False)
+
+    assert parcel["status"] is ParcelStatus.DELIVERED
+    assert parcel["delivered"] is True
+    assert parcel["delivered_at"] == "2026-12-08T12:05:00+01:00"
+    assert parcel["planned_from"] is None
 
 
 def test_eta_block_is_used_without_route_information():

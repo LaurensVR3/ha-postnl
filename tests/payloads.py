@@ -124,3 +124,55 @@ def tracked_colli(*, delivered: bool = False) -> dict:
             "allObservations": delivered_observations() if delivered else observations()
         },
     }
+
+
+def registered_colli_be() -> dict:
+    """A live BE answer (Dec 2026), trimmed and anonymised: announced, not received.
+
+    The recipient's name sits in ``companyName`` with an empty ``personName``,
+    and there is an ``eta`` but no ``routeInformation`` yet.
+    """
+    return {
+        "barcode": "3SABCD1234567",
+        "statusPhase": {
+            "index": 0,
+            "message": "Pakket is nog niet door PostNL ontvangen of verwerkt",
+            "route": None,
+        },
+        "sender": {"names": {"companyName": "Example Shop", "personName": ""}},
+        "recipient": {"names": {"companyName": "Example Receiver", "personName": ""}},
+        "eta": {
+            "type": "Specific",
+            "start": "2026-12-08T11:30:00+01:00",
+            "end": "2026-12-08T15:30:00+01:00",
+            "minutesOverdue": None,
+        },
+        "routeInformation": None,
+        "deliveryAddressType": "Recipient",
+        "deliveryDate": None,
+        "isDelivered": False,
+        "details": {
+            "productCode": "4946",
+            "isBelgianProduct": True,
+            "dimensions": None,
+        },
+        "analyticsInfo": {
+            "allObservations": [
+                {
+                    "observationDate": "2026-12-05T21:10:00+01:00",
+                    "observationCode": "A01",
+                    "description": "Pakket is nog niet door PostNL ontvangen of verwerkt",
+                },
+                {
+                    "observationDate": "2026-12-05T23:33:29.604+01:00",
+                    "observationCode": "A98",
+                    "description": "Voorgemelde zending verrijkt door PostNL regie.",
+                },
+                {
+                    "observationDate": "2026-12-05T23:33:29.604+01:00",
+                    "observationCode": "A95",
+                    "description": "Bezorging wijzigen niet mogelijk",
+                },
+            ]
+        },
+    }
