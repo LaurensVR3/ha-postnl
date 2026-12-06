@@ -346,6 +346,23 @@ async def test_track_parcel_picks_the_hub_by_postcode(hass):
         assert err.value.translation_key == "no_hub_for_country"
 
 
+async def test_track_parcel_ignores_a_postal_code_that_is_no_postcode(hass):
+    entry = _hub(hass, parcels=())
+    fake = await _setup(hass, entry)
+
+    # The parcel card sends an account carrier's e-mail slug as postal_code.
+    with _postnl(fake):
+        await hass.services.async_call(
+            DOMAIN,
+            "track_parcel",
+            {CONF_TRACKING_CODE: NEW, CONF_POSTAL_CODE: "user_example_com"},
+            blocking=True,
+        )
+        await hass.async_block_till_done()
+
+    assert entry.options[CONF_PARCELS] == [{CONF_TRACKING_CODE: NEW}]
+
+
 async def test_track_parcel_needs_a_loaded_hub(hass):
     entry = _hub(hass, parcels=())
     fake = await _setup(hass, entry)

@@ -35,7 +35,12 @@ from .const import (
     SOURCE_TRACKING,
 )
 from .contents import normalize_code
-from .tracking_api import PostNLTrackingError, normalize_barcode, normalize_postal_code
+from .tracking_api import (
+    PostNLTrackingError,
+    is_postal_code,
+    normalize_barcode,
+    normalize_postal_code,
+)
 
 SERVICE_TRACK_PARCEL = "track_parcel"
 SERVICE_UNTRACK_PARCEL = "untrack_parcel"
@@ -79,7 +84,11 @@ def _resolve_hub(
 
     With one hub, that hub; with several, ``postal_code`` (and ``country``)
     choose. A postcode no hub has is an error rather than a new hub: the
-    lookup would run against an address nobody set up.
+    lookup would run against an address nobody set up. A ``postal_code`` that
+    is no postcode at all is ignored: the parcel card sends a carrier's entity
+    slug as the postcode, which for an account carrier is the e-mail slug
+    (``name_example_com``), and "Add parcel" from that carrier should still
+    reach the one hub.
     """
     hubs = _hubs(hass)
     if not hubs:
@@ -88,8 +97,8 @@ def _resolve_hub(
         )
     if country:
         hubs = [h for h in hubs if h.options.get(CONF_COUNTRY) == country]
-    if postal_code:
-        target = normalize_postal_code(postal_code)
+    target = normalize_postal_code(postal_code)
+    if target and is_postal_code(target):
         hubs = [h for h in hubs if h.options.get(CONF_POSTAL_CODE) == target]
         if not hubs:
             raise ServiceValidationError(

@@ -20,7 +20,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from urllib3 import Retry
 
-from .const import USER_AGENT
+from .const import POSTAL_CODE_PATTERNS, USER_AGENT
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -47,6 +47,11 @@ def normalize_postal_code(value: str | None) -> str:
     (``1234_ab``) as the postcode.
     """
     return re.sub(r"[^A-Z0-9]+", "", (value or "").upper())
+
+
+def is_postal_code(value: str) -> bool:
+    """Whether a normalised value is a BE or NL postcode at all."""
+    return any(re.fullmatch(p, value) for p in POSTAL_CODE_PATTERNS.values())
 
 
 def shipment_key(barcode: str, country: str, postal_code: str) -> str:

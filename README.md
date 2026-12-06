@@ -219,7 +219,7 @@ for a ready-to-paste notification.
 
 | Action | Description |
 |---|---|
-| `postnl.track_parcel` | Start following a code on a tracking hub (`tracking_code`, optional `postal_code` / `country` to pick the hub, optional `contents`). The code is checked with PostNL first. Only exists while a tracking hub is set up |
+| `postnl.track_parcel` | Start following a code on a tracking hub (`tracking_code`, optional `postal_code` / `country` to pick the hub, optional `contents`). The code is checked with PostNL first; a `postal_code` that is not a BE/NL postcode at all (the parcel card sends an account carrier's e-mail slug there) is ignored. Only exists while a tracking hub is set up |
 | `postnl.untrack_parcel` | Stop following a code (`tracking_code`, optional `postal_code`) |
 | `postnl.update_contents` | Set, replace or clear (empty text) what is in a parcel for a barcode — an account's parcel or a tracked code; with several entries it goes to the one that lists the barcode, or the one chosen in `config_entry_id` |
 
