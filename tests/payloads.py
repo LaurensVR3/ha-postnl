@@ -87,3 +87,40 @@ def letter_sample(
         "unread": unread,
         "image_url": image_url,
     }
+
+
+def delivered_observations() -> list[dict]:
+    """The out-for-delivery timeline followed by the delivery itself."""
+    return [
+        *observations(),
+        {
+            "observationDate": "2026-05-22T13:15:00+02:00",
+            "observationCode": "I01",
+            "description": "Pakket is bezorgd",
+        },
+    ]
+
+
+def tracked_colli(*, delivered: bool = False) -> dict:
+    """A public Track & Trace ``colli`` entry, as the tracking hub receives it."""
+    return {
+        "statusPhase": {
+            "message": "Pakket is bezorgd" if delivered else "Bezorger is onderweg"
+        },
+        "sender": {"names": {"companyName": "Example Shop"}},
+        "recipient": {"names": {"personName": "Example Receiver"}},
+        "routeInformation": {
+            "plannedDeliveryTime": "2026-05-22T14:00:00+02:00",
+            "plannedDeliveryTimeWindow": {
+                "startDateTime": "2026-05-22T13:00:00+02:00",
+                "endDateTime": "2026-05-22T15:00:00+02:00",
+            },
+            "expectedDeliveryTime": "2026-05-22T13:40:00+02:00",
+        },
+        "details": {
+            "dimensions": {"weight": 1200, "depth": 300, "width": 200, "height": 100}
+        },
+        "analyticsInfo": {
+            "allObservations": delivered_observations() if delivered else observations()
+        },
+    }
