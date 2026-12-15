@@ -25,6 +25,7 @@ from .const import (
     CONF_SOURCE,
     DEFAULT_COUNTRY,
     DOMAIN,
+    HUB_CONFIGURATION_URL,
     PLATFORMS,
     SOURCE_ACCOUNT,
     SOURCE_TRACKING,
@@ -71,14 +72,17 @@ def hub_userinfo(entry: ConfigEntry) -> dict[str, Any]:
     device name from ``userinfo``; a hub has no account, so it gets one built
     from its address. The device is named after the postcode, so the entity
     ids read ``sensor.postnl_2000_incoming_parcels`` and the parcel card sends
-    that postcode back to ``track_parcel``.
+    that postcode back to ``track_parcel``. A Belgian hub links to
+    jouw.postnl.be: only a link, the lookups stay on jouw.postnl.nl. The
+    account never gets this key, so it keeps linking to jouw.postnl.nl.
     """
     country = entry.options.get(CONF_COUNTRY, DEFAULT_COUNTRY)
     postal_code = entry.options.get(CONF_POSTAL_CODE, "")
+    site = "jouw.postnl.be" if country == "BE" else "jouw.postnl.nl"
     return {
         "account_id": f"tracking_{country}_{postal_code}".lower(),
         "device_name": f"PostNL ({postal_code})",
-        "country": country,
+        HUB_CONFIGURATION_URL: f"https://{site}",
     }
 
 

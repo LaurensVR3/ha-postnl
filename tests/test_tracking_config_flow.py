@@ -22,7 +22,11 @@ from custom_components.postnl.const import (
 )
 from custom_components.postnl.tracking_api import PostNLTrackingError
 
+from .payloads import tracked_colli
+
 COLLI = "custom_components.postnl.config_flow.PostNLTrackingAPI.colli"
+# The hub's own client, which a loaded hub polls with.
+TRACKER = "custom_components.postnl.tracking_api.PostNLTrackingAPI.colli"
 
 
 async def _start_tracking_flow(hass):
@@ -201,6 +205,29 @@ async def test_hub_options_remove_codes_without_a_lookup(hass):
 
     colli.assert_not_called()
     assert entry.options[CONF_PARCELS] == [{CONF_TRACKING_CODE: "3SOLD2"}]
+
+
+async def test_hub_options_removing_a_code_clears_its_contents(hass):
+    entry = _hub(hass, parcels=["3SOLD1", "3SOLD2"])
+    with patch(TRACKER, return_value=tracked_colli()):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    store = entry.runtime_data.coordinator.contents_store
+    store.async_set("3SOLD1", "Shoes")
+    store.async_set("3SOLD2", "Books")
+
+    result = await _open_hub_options(hass, entry, "parcels")
+    with patch(TRACKER, return_value=tracked_colli()):
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {"tracking_codes": ["3SOLD2"]}
+        )
+        await hass.async_block_till_done()
+
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options[CONF_PARCELS] == [{CONF_TRACKING_CODE: "3SOLD2"}]
+    # As with untrack_parcel: the dropped code's contents go, the kept stay.
+    assert store.get("3SOLD1") is None
+    assert store.get("3SOLD2") == "Books"
 
 
 async def test_hub_options_settings(hass):

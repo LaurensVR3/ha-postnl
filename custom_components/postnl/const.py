@@ -42,10 +42,12 @@ SOURCE_TRACKING = "tracking"
 CONF_POSTAL_CODE = "postal_code"
 CONF_COUNTRY = "country"
 CONF_PARCELS = "parcels"
-CONF_TRACKING_CODE = "tracking_code"
 DEFAULT_COUNTRY = "BE"
-# PostNL's own country list (/api/trackAndTrace/countries) carries these two
-# postcode patterns; every other country has none.
+# The device link a tracking hub's ``userinfo`` carries (``hub_userinfo``); an
+# account's userinfo comes from PostNL without it.
+HUB_CONFIGURATION_URL = "configuration_url"
+# PostNL's own country list gives a postcode pattern for these two countries
+# only.
 POSTAL_CODE_PATTERNS = {
     "BE": r"[0-9]{4}",
     "NL": r"[1-9][0-9]{3}(?!SA|SD|SS)[A-Z]{2}",
@@ -72,6 +74,7 @@ CAPABILITIES = frozenset({"weight", "dimensions", "delivery_window", "url", "his
 # the optional account it is limited to.
 CONF_CONTENTS = "contents"
 CONF_BARCODE = "barcode"
+CONF_TRACKING_CODE = "tracking_code"
 CONF_CONFIG_ENTRY_ID = "config_entry_id"
 
 CONF_DELIVERED_FILTER_TYPE = "delivered_filter_type"

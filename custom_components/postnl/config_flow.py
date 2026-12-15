@@ -12,6 +12,7 @@ from typing import Any
 import aiohttp
 from homeassistant.config_entries import (
     ConfigEntry,
+    ConfigEntryState,
     ConfigFlow,
     ConfigFlowResult,
     OptionsFlow,
@@ -52,10 +53,15 @@ from .tracking_api import (
 
 _LOGGER = logging.getLogger(__name__)
 
+_PASSWORD_SELECTOR = selector.TextSelector(
+    selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+)
+
+
 _USER_SCHEMA = vol.Schema(
     {
         vol.Required(CONF_USERNAME): str,
-        vol.Required(CONF_PASSWORD): str,
+        vol.Required(CONF_PASSWORD): _PASSWORD_SELECTOR,
     }
 )
 
@@ -409,10 +415,18 @@ class PostNLHubOptionsFlowHandler(OptionsFlow):
             new_codes = [code for code in codes if code not in current]
             error, bad_code = await self._async_check_codes(new_codes)
             if error is None:
+                # A removed code takes its contents with it, as with
+                # untrack_parcel.
+                entry = self.config_entry
+                if entry.state is ConfigEntryState.LOADED:
+                    store = entry.runtime_data.coordinator.contents_store
+                    for code in current:
+                        if code not in codes:
+                            store.async_set(code, None)
                 return self.async_create_entry(
                     title="",
                     data={
-                        **options,
+                        **entry.options,
                         CONF_PARCELS: [{CONF_TRACKING_CODE: code} for code in codes],
                     },
                 )

@@ -159,6 +159,7 @@ def test_colli_without_status_text_reports_unknown():
         ({"names": {"companyName": " Shop "}}, "Shop"),
         ({"names": {"personName": "Jan"}}, "Jan"),
         ({"companyName": "Flat Shop"}, "Flat Shop"),
+        ({"names": None, "companyName": "Flat Shop"}, "Flat Shop"),
         ({"names": {"companyName": "  "}}, None),
     ],
 )
@@ -238,6 +239,13 @@ def test_api_returns_none_for_an_unknown_code(payload):
 def test_api_raises_when_postnl_fails(api):
     with pytest.raises(PostNLTrackingError):
         api().colli(CODE, "BE", "2000")
+
+
+def test_api_sends_home_assistants_own_user_agent():
+    # jouw.postnl.nl answers it like a browser; the browser agent is login-only.
+    agent = PostNLTrackingAPI().client.headers["User-Agent"]
+    assert agent.startswith("HomeAssistant/")
+    assert "Mozilla" not in agent
 
 
 def test_api_close_releases_the_session():

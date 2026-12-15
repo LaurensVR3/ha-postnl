@@ -60,12 +60,18 @@ _UNTRACK_SCHEMA = vol.Schema(
         vol.Optional(CONF_POSTAL_CODE): cv.string,
     }
 )
+# ``barcode`` was this action's field before the suite settled on
+# ``tracking_code``; it stays accepted so existing automations keep working.
 _UPDATE_CONTENTS_SCHEMA = vol.Schema(
-    {
-        vol.Required(CONF_BARCODE): cv.string,
-        vol.Optional(CONF_CONTENTS): cv.string,
-        vol.Optional(CONF_CONFIG_ENTRY_ID): cv.string,
-    }
+    vol.All(
+        {
+            vol.Exclusive(CONF_TRACKING_CODE, "code"): cv.string,
+            vol.Exclusive(CONF_BARCODE, "code"): cv.string,
+            vol.Optional(CONF_CONTENTS): cv.string,
+            vol.Optional(CONF_CONFIG_ENTRY_ID): cv.string,
+        },
+        cv.has_at_least_one_key(CONF_TRACKING_CODE, CONF_BARCODE),
+    )
 )
 
 
@@ -119,6 +125,14 @@ def _resolve_hub(
     )
 
 
+def _tracks(entry: ConfigEntry, barcode: str) -> bool:
+    """Whether the hub's stored list already holds the code."""
+    return any(
+        normalize_barcode(p.get(CONF_TRACKING_CODE)) == barcode
+        for p in entry.options.get(CONF_PARCELS, [])
+    )
+
+
 def _loaded_coordinator(entry: ConfigEntry):
     if entry.state is not ConfigEntryState.LOADED:
         raise ServiceValidationError(
@@ -145,50 +159,60 @@ def async_setup_services(hass: HomeAssistant, *, hub: bool = True) -> None:
             hass, call.data.get(CONF_POSTAL_CODE), call.data.get(CONF_COUNTRY)
         )
         coordinator = _loaded_coordinator(entry)
-        parcels = [dict(p) for p in entry.options.get(CONF_PARCELS, [])]
 
-        if any(
-            normalize_barcode(p.get(CONF_TRACKING_CODE)) == barcode for p in parcels
+        if not _tracks(entry, barcode):
+            try:
+                colli = await hass.async_add_executor_job(
+                    coordinator.fetch_colli, barcode
+                )
+            except PostNLTrackingError as err:
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN, translation_key="cannot_connect"
+                ) from err
+            if colli is None:
+                raise ServiceValidationError(
+                    translation_domain=DOMAIN,
+                    translation_key="tracking_code_not_found",
+                    translation_placeholders={
+                        "tracking_code": barcode,
+                        "postal_code": coordinator.postal_code,
+                        "country": coordinator.country,
+                    },
+                )
+            # The list is read again only now, after the lookup: another call
+            # may have added or removed a code meanwhile, and writing back a
+            # copy taken before the await would drop that change. Nothing
+            # awaits between this read and the write.
+            if not _tracks(entry, barcode):
+                # Seed the answer and the contents before the options write,
+                # whose update listener refreshes the hub.
+                coordinator.seed_colli(barcode, colli)
+                if CONF_CONTENTS in call.data:
+                    coordinator.contents_store.async_set(
+                        barcode, call.data[CONF_CONTENTS]
+                    )
+                parcels = [
+                    *entry.options.get(CONF_PARCELS, []),
+                    {CONF_TRACKING_CODE: barcode},
+                ]
+                hass.config_entries.async_update_entry(
+                    entry, options={**entry.options, CONF_PARCELS: parcels}
+                )
+                return
+
+        # Already tracked: only a changed contents value does anything.
+        if CONF_CONTENTS in call.data and coordinator.contents_store.async_set(
+            barcode, call.data[CONF_CONTENTS]
         ):
-            # Already tracked: only a changed contents value does anything.
-            if CONF_CONTENTS in call.data and coordinator.contents_store.async_set(
-                barcode, call.data[CONF_CONTENTS]
-            ):
-                await coordinator.async_request_refresh()
-            return
-
-        try:
-            colli = await hass.async_add_executor_job(coordinator.fetch_colli, barcode)
-        except PostNLTrackingError as err:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN, translation_key="cannot_connect"
-            ) from err
-        if colli is None:
-            raise ServiceValidationError(
-                translation_domain=DOMAIN,
-                translation_key="tracking_code_not_found",
-                translation_placeholders={
-                    "tracking_code": barcode,
-                    "postal_code": coordinator.postal_code,
-                    "country": coordinator.country,
-                },
-            )
-
-        # Seed the answer and the contents before the options write, whose
-        # update listener refreshes the hub.
-        coordinator.seed_colli(barcode, colli)
-        if CONF_CONTENTS in call.data:
-            coordinator.contents_store.async_set(barcode, call.data[CONF_CONTENTS])
-        parcels.append({CONF_TRACKING_CODE: barcode})
-        hass.config_entries.async_update_entry(
-            entry, options={**entry.options, CONF_PARCELS: parcels}
-        )
+            await coordinator.async_request_refresh()
 
     async def _untrack(call: ServiceCall) -> None:
         barcode = normalize_barcode(call.data[CONF_TRACKING_CODE])
         hubs = _hubs(hass)
-        if postal_code := call.data.get(CONF_POSTAL_CODE):
-            target = normalize_postal_code(postal_code)
+        # The same rule as track_parcel: a postal_code that is no postcode at
+        # all (the card's e-mail slug for an account carrier) is ignored.
+        target = normalize_postal_code(call.data.get(CONF_POSTAL_CODE))
+        if target and is_postal_code(target):
             hubs = [h for h in hubs if h.options.get(CONF_POSTAL_CODE) == target]
         # Best effort, like the parcel card's "remove": a code no hub tracks
         # is simply not there any more.
@@ -208,7 +232,8 @@ def async_setup_services(hass: HomeAssistant, *, hub: bool = True) -> None:
             )
 
     async def _update_contents(call: ServiceCall) -> None:
-        barcode = normalize_code(call.data[CONF_BARCODE])
+        key = CONF_TRACKING_CODE if CONF_TRACKING_CODE in call.data else CONF_BARCODE
+        barcode = normalize_code(call.data[key])
         if not barcode:
             raise ServiceValidationError("A tracking code is required")
         loaded = [

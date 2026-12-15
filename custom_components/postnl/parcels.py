@@ -638,7 +638,9 @@ def _party_name(
     """Return a sender/recipient name from a colli ``{names: {...}}`` block."""
     if not isinstance(party, dict):
         return None
-    names = party.get("names") if isinstance(party.get("names"), dict) else party
+    names = party.get("names")
+    if not isinstance(names, dict):
+        names = party
     for field in fields:
         value = names.get(field)
         if isinstance(value, str) and value.strip():

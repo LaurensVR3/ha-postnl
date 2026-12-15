@@ -39,7 +39,7 @@ untrack_parcel:
 
 update_contents:
   fields:
-    barcode:
+    tracking_code:
       required: true
       example: "3SEXAMPLE123456"
       selector:

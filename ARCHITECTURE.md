@@ -54,20 +54,28 @@ stays byte-for-byte what it was.
 
 A **tracking hub** is one delivery address (country + postcode, unique id
 `tracking_{country}_{postcode}`), like bpost and Trunkrs: PostNL's public Track &
-Trace looks a code up as `GET /track-and-trace/api/trackAndTrace/{barcode}-{country}-{postcode}`
-with no login (the web app's `ShipmentKeyHelper.buildKey`), and answers with the
-same `colli` shape the account path reads — so `parcels.transform_tracked_colli`
-reuses `normalize_parcel`, and `delivered` / `delivered_at` come from the
-observation codes alone (there is no GraphQL shipment beside it). An unknown code
-answers `{"colli": {}}`, which is how `track_parcel` and the options flow refuse
-a typo before storing it.
+Trace looks a code up by barcode, destination country and postcode, with no
+login, and answers with the same `colli` shape the account path reads — so
+`parcels.transform_tracked_colli` reuses `normalize_parcel`. There is no GraphQL
+shipment beside it, so the colli's own delivered flag and delivery date play the
+GraphQL flag's part, with the observation codes behind them. A code PostNL does
+not know comes back as no colli, which is how `track_parcel` and the options flow
+refuse a typo before storing it. Endpoint mechanics live in
+`carrier-research/postnl/api/`.
+
+`track_parcel` reads the hub's code list again *after* the lookup's `await` and
+writes it in the same step, so two quick calls (the parcel card adding two codes)
+cannot overwrite each other. Removing a code, by `untrack_parcel` or in the hub's
+options, clears its stored contents too.
 
 `PostNLTrackingCoordinator` subclasses the account coordinator and publishes the
 same `{"receiver", "sender"}` data, so the sensors, calendar, button, events and
 diagnostics need no hub branch beyond skipping the outgoing/letters sensors and
 the image platform. The platforms key on `userinfo`; a hub gets one from
 `hub_userinfo` (`account_id = tracking_{cc}_{postcode}`, device "PostNL
-({postcode})"), so entity ids read `sensor.postnl_2000_incoming_parcels` and the
+({postcode})", and a Belgian hub's device links to jouw.postnl.be — decided
+there, never in the shared `build_device_info`, so an account always links to
+jouw.postnl.nl), so entity ids read `sensor.postnl_2000_incoming_parcels` and the
 parcel card sends that postcode back as `postal_code`. Unlike the account it knows
 every code it follows, so it stops polling (`update_interval = None`) once all are
 delivered and never re-fetches a delivered code; its update listener (hubs only —

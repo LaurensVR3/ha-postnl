@@ -1,14 +1,12 @@
 """Client for PostNL's public Track & Trace, used by the tracking hub.
 
-The jouw.postnl.nl / postnl.be track-and-trace web app looks a parcel up with
-``GET /track-and-trace/api/trackAndTrace/{barcode}-{country}-{postcode}`` and
-no login (the key is built by the app's ``ShipmentKeyHelper.buildKey``). It is
-the same endpoint the account path calls with a bearer token, so it answers
-with the same ``colli`` shape and ``parcels.py`` maps both. An unknown code is
-not an error: the answer is ``{"colli": {}}``.
+No login: a parcel is looked up by its barcode, the destination country and
+the postcode. The answer carries the same ``colli`` shape the account path
+reads, so ``parcels.py`` maps both. A code PostNL does not know is not an
+error; :meth:`PostNLTrackingAPI.colli` returns ``None`` for it.
 
-jouw.postnl.be serves the same app and the same answers, so every call goes to
-jouw.postnl.nl (see CLAUDE.md); the destination country lives in the key.
+Every call goes to jouw.postnl.nl (see CLAUDE.md); the country is part of the
+lookup only. The endpoint itself is documented in carrier-research.
 """
 
 from __future__ import annotations
@@ -16,11 +14,12 @@ from __future__ import annotations
 import logging
 import re
 
+from homeassistant.const import APPLICATION_NAME, __version__ as HA_VERSION
 import requests
 from requests.adapters import HTTPAdapter
 from urllib3 import Retry
 
-from .const import POSTAL_CODE_PATTERNS, USER_AGENT
+from .const import POSTAL_CODE_PATTERNS
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -34,7 +33,7 @@ class PostNLTrackingError(Exception):
 def normalize_barcode(value: str | None) -> str:
     """Return the barcode upper-cased with spaces and separators stripped.
 
-    The web app upper-cases what the user types; PostNL barcodes are letters
+    PostNL's own site upper-cases what the user types; barcodes are letters
     and digits only (``3SABCD1234567``, ``CD123456785NL``).
     """
     return re.sub(r"[^A-Z0-9]+", "", (value or "").upper())
@@ -55,7 +54,7 @@ def is_postal_code(value: str) -> bool:
 
 
 def shipment_key(barcode: str, country: str, postal_code: str) -> str:
-    """Return the ``{barcode}-{country}-{postcode}`` key the API is called with."""
+    """Return the key a parcel is looked up by (and its tracking page uses)."""
     key = f"{barcode}-{country}"
     if postal_code:
         key += f"-{postal_code}"
@@ -87,8 +86,13 @@ class PostNLTrackingAPI:
                 pool_block=True,
             ),
         )
+        # Home Assistant's own User-Agent: jouw.postnl.nl answers it exactly as
+        # it answers a browser, so the browser agent stays on login.postnl.nl.
         self.client.headers.update(
-            {"User-Agent": USER_AGENT, "Accept": "application/json"}
+            {
+                "User-Agent": f"{APPLICATION_NAME}/{HA_VERSION}",
+                "Accept": "application/json",
+            }
         )
 
     def close(self) -> None:

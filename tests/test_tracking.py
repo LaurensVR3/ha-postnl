@@ -1,6 +1,9 @@
 """Tests for a tracking hub end to end: setup, polling, sensors and services."""
 
+import asyncio
 from contextlib import contextmanager
+from functools import partial
+import threading
 from unittest.mock import AsyncMock, MagicMock, patch
 
 from homeassistant.config_entries import ConfigEntryState
@@ -363,6 +366,76 @@ async def test_track_parcel_ignores_a_postal_code_that_is_no_postcode(hass):
     assert entry.options[CONF_PARCELS] == [{CONF_TRACKING_CODE: NEW}]
 
 
+async def test_two_quick_track_parcel_calls_keep_both_codes(hass):
+    entry = _hub(hass, parcels=(ACTIVE,))
+    fake = await _setup(hass, entry)
+    other = "3SOTHER4"
+    fake.answers[other] = tracked_colli()
+
+    # Neither lookup answers before both are under way, so both calls are past
+    # their first look at the code list when the first one writes.
+    both_looking = threading.Barrier(2, timeout=5)
+
+    def lookup(barcode, country, postal_code):
+        both_looking.wait()
+        return fake(barcode, country, postal_code)
+
+    with patch(COLLI, side_effect=lookup):
+        await asyncio.gather(
+            *(
+                hass.services.async_call(
+                    DOMAIN,
+                    "track_parcel",
+                    {CONF_TRACKING_CODE: code, "contents": f"Box {code}"},
+                    blocking=True,
+                )
+                for code in (NEW, other)
+            )
+        )
+        await hass.async_block_till_done()
+
+    assert sorted(p[CONF_TRACKING_CODE] for p in entry.options[CONF_PARCELS]) == [
+        ACTIVE,
+        NEW,
+        other,
+    ]
+    store = entry.runtime_data.coordinator.contents_store
+    assert store.get(NEW) == f"Box {NEW}"
+    assert store.get(other) == f"Box {other}"
+
+
+async def test_track_parcel_does_not_add_a_code_tracked_during_its_lookup(hass):
+    entry = _hub(hass, parcels=())
+    fake = await _setup(hass, entry)
+    coordinator = entry.runtime_data.coordinator
+
+    def lookup(barcode, country, postal_code):
+        # The same code arrives meanwhile (another call, the options flow).
+        # Queued on the loop ahead of this lookup's answer, so it lands
+        # while track_parcel is still waiting.
+        hass.loop.call_soon_threadsafe(
+            partial(
+                hass.config_entries.async_update_entry,
+                entry,
+                options={**entry.options, CONF_PARCELS: [{CONF_TRACKING_CODE: NEW}]},
+            )
+        )
+        return fake(barcode, country, postal_code)
+
+    with patch(COLLI, side_effect=lookup):
+        await hass.services.async_call(
+            DOMAIN,
+            "track_parcel",
+            {CONF_TRACKING_CODE: NEW, "contents": "Lamp"},
+            blocking=True,
+        )
+        await hass.async_block_till_done()
+
+    # Listed once, and the contents of this call still land.
+    assert entry.options[CONF_PARCELS] == [{CONF_TRACKING_CODE: NEW}]
+    assert coordinator.contents_store.get(NEW) == "Lamp"
+
+
 async def test_track_parcel_needs_a_loaded_hub(hass):
     entry = _hub(hass, parcels=())
     fake = await _setup(hass, entry)
@@ -405,6 +478,41 @@ async def test_untrack_parcel_drops_the_code_and_its_contents(hass):
     assert _entity_id(hass, entry, ACTIVE) is None
 
 
+async def test_untrack_parcel_ignores_a_postal_code_that_is_no_postcode(hass):
+    entry = _hub(hass, parcels=(ACTIVE, NEW))
+    fake = await _setup(hass, entry)
+
+    # The card's e-mail slug for an account carrier, as with track_parcel.
+    with _postnl(fake):
+        await hass.services.async_call(
+            DOMAIN,
+            "untrack_parcel",
+            {CONF_TRACKING_CODE: ACTIVE, CONF_POSTAL_CODE: "user_example_com"},
+            blocking=True,
+        )
+        await hass.async_block_till_done()
+
+    assert entry.options[CONF_PARCELS] == [{CONF_TRACKING_CODE: NEW}]
+
+
+async def test_untrack_parcel_with_a_postcode_only_touches_that_hub(hass):
+    be = _hub(hass, parcels=(ACTIVE,))
+    nl = _hub(hass, parcels=(ACTIVE,), postal_code="1234AB", country="NL")
+    fake = await _setup(hass, be)
+
+    with _postnl(fake):
+        await hass.services.async_call(
+            DOMAIN,
+            "untrack_parcel",
+            {CONF_TRACKING_CODE: ACTIVE, CONF_POSTAL_CODE: "1234 ab"},
+            blocking=True,
+        )
+        await hass.async_block_till_done()
+
+    assert nl.options[CONF_PARCELS] == []
+    assert be.options[CONF_PARCELS] == [{CONF_TRACKING_CODE: ACTIVE}]
+
+
 async def test_update_contents_works_for_a_tracked_code(hass):
     entry = _hub(hass)
     fake = await _setup(hass, entry)
@@ -413,7 +521,7 @@ async def test_update_contents_works_for_a_tracked_code(hass):
         await hass.services.async_call(
             DOMAIN,
             "update_contents",
-            {"barcode": ACTIVE, "contents": "Lamp"},
+            {"tracking_code": ACTIVE, "contents": "Lamp"},
             blocking=True,
         )
         await hass.async_block_till_done()
@@ -489,7 +597,7 @@ async def test_account_and_hub_live_side_by_side(hass):
         await hass.services.async_call(
             DOMAIN,
             "update_contents",
-            {"barcode": ACTIVE, "contents": "Tea"},
+            {"tracking_code": ACTIVE, "contents": "Tea"},
             blocking=True,
         )
         await hass.async_block_till_done()
@@ -522,5 +630,9 @@ async def test_hub_diagnostics_redact_the_address_and_codes(hass):
     assert diagnostics["entry_options"][CONF_PARCELS] == [
         {CONF_TRACKING_CODE: "**REDACTED**"}
     ]
+    # The device name carries the postcode too.
+    assert diagnostics["userinfo"]["device_name"] == "**REDACTED**"
+    assert diagnostics["userinfo"]["account_id"] == "**REDACTED**"
+    assert "2000" not in str(diagnostics["userinfo"])
     assert diagnostics["counts"]["receiver"] == 1
     assert diagnostics["counts"]["letters"] == 0
